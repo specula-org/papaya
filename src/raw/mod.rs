@@ -358,6 +358,23 @@ where
 
                     // Check for a full match.
                     if key.equivalent(&entry_ref.key) {
+                        // TLA+ trace: GetReadMeta (h2 match)
+                        if crate::tla_trace::is_enabled() {
+                            let ts = crate::tla_trace::timestamp_ns();
+                            let tbl_id = crate::tla_trace::table_id(table.raw as usize);
+                            crate::tla_trace::emit_get_read_meta(ts, ts, tbl_id, probe.i, "H2");
+                        }
+
+                        // TLA+ trace: GetLoadEntry
+                        if crate::tla_trace::is_enabled() {
+                            let ts = crate::tla_trace::timestamp_ns();
+                            let tbl_id = crate::tla_trace::table_id(table.raw as usize);
+                            let tag_s = crate::tla_trace::tag_str(entry.raw as usize);
+                            crate::tla_trace::emit_get_load_entry(
+                                ts, ts, tbl_id, probe.i, "value", tag_s,
+                            );
+                        }
+
                         // The entry was copied to the new table.
                         //
                         // In blocking resize mode we do not need to perform self check as all writes block
@@ -375,6 +392,12 @@ where
                 //
                 // It also cannot be in the next table because we have not went over the probe limit.
                 if meta == meta::EMPTY {
+                    // TLA+ trace: GetReadMeta (empty - key not found)
+                    if crate::tla_trace::is_enabled() {
+                        let ts = crate::tla_trace::timestamp_ns();
+                        let tbl_id = crate::tla_trace::table_id(table.raw as usize);
+                        crate::tla_trace::emit_get_read_meta(ts, ts, tbl_id, probe.i, "Empty");
+                    }
                     return None;
                 }
 
@@ -462,6 +485,13 @@ where
 
         let (h1, h2) = self.hash(&new_ref.key);
 
+        // TLA+ trace: InsertBegin
+        if crate::tla_trace::is_enabled() {
+            let ts = crate::tla_trace::timestamp_ns();
+            let tbl_id = crate::tla_trace::table_id(table.raw as usize);
+            crate::tla_trace::emit_insert_begin(ts, ts, tbl_id);
+        }
+
         let mut help_copy = true;
         loop {
             // Initialize the probe state.
@@ -480,6 +510,12 @@ where
 
                 // The entry is empty, try to insert.
                 let entry = if meta == meta::EMPTY {
+                    // TLA+ trace: InsertProbe (empty slot found)
+                    if crate::tla_trace::is_enabled() {
+                        let ts = crate::tla_trace::timestamp_ns();
+                        let tbl_id = crate::tla_trace::table_id(table.raw as usize);
+                        crate::tla_trace::emit_insert_read_meta(ts, ts, tbl_id, probe.i, "Empty");
+                    }
                     // Perform the insertion.
                     //
                     // Safety: `probe.i` is always in-bounds for the table length. Additionally,
@@ -534,6 +570,23 @@ where
                 if entry_ref.key != new_ref.key {
                     probe.next(table.mask);
                     continue 'probe;
+                }
+
+                // TLA+ trace: InsertReadMeta (key match found)
+                if crate::tla_trace::is_enabled() {
+                    let ts = crate::tla_trace::timestamp_ns();
+                    let tbl_id = crate::tla_trace::table_id(table.raw as usize);
+                    crate::tla_trace::emit_insert_read_meta(ts, ts, tbl_id, probe.i, "H2");
+                }
+
+                // TLA+ trace: InsertLoadUpdate (load entry for potential update)
+                if crate::tla_trace::is_enabled() {
+                    let ts = crate::tla_trace::timestamp_ns();
+                    let tbl_id = crate::tla_trace::table_id(table.raw as usize);
+                    let tag_s = crate::tla_trace::tag_str(entry.raw as usize);
+                    crate::tla_trace::emit_insert_load_update(
+                        ts, ts, tbl_id, probe.i, "value", tag_s,
+                    );
                 }
 
                 // The entry is being copied to the new table.
@@ -697,6 +750,13 @@ where
 
         let (h1, h2) = self.hash(key);
 
+        // TLA+ trace: RemoveBegin
+        if crate::tla_trace::is_enabled() {
+            let ts = crate::tla_trace::timestamp_ns();
+            let tbl_id = crate::tla_trace::table_id(table.raw as usize);
+            crate::tla_trace::emit_remove_begin(ts, ts, tbl_id);
+        }
+
         let mut help_copy = true;
         loop {
             // Initialize the probe state.
@@ -748,6 +808,23 @@ where
                     continue 'probe;
                 }
 
+                // TLA+ trace: RemoveReadMeta (key match found)
+                if crate::tla_trace::is_enabled() {
+                    let ts = crate::tla_trace::timestamp_ns();
+                    let tbl_id = crate::tla_trace::table_id(table.raw as usize);
+                    crate::tla_trace::emit_remove_read_meta(ts, ts, tbl_id, probe.i, "H2");
+                }
+
+                // TLA+ trace: RemoveLoadEntry (load entry for potential removal)
+                if crate::tla_trace::is_enabled() {
+                    let ts = crate::tla_trace::timestamp_ns();
+                    let tbl_id = crate::tla_trace::table_id(table.raw as usize);
+                    let tag_s = crate::tla_trace::tag_str(entry.raw as usize);
+                    crate::tla_trace::emit_remove_load_entry(
+                        ts, ts, tbl_id, probe.i, "value", tag_s,
+                    );
+                }
+
                 // The entry is being copied to the new table, we have to complete the copy before
                 // we can remove it.
                 if entry.tag() & Entry::COPYING != 0 {
@@ -779,11 +856,20 @@ where
                             // and sacrifice reads in the extremely rare case.
                             //
                             // Safety: `probe.i` is always in-bounds for the table length.
+                            let _tla_rmeta_start = if crate::tla_trace::is_enabled() { crate::tla_trace::timestamp_ns() } else { 0 };
                             unsafe {
                                 table
                                     .meta(probe.i)
                                     .store(meta::TOMBSTONE, Ordering::Release)
                             };
+                            // TLA+ trace: RemoveStoreMeta
+                            if crate::tla_trace::is_enabled() {
+                                let t_end = crate::tla_trace::timestamp_ns();
+                                let tbl_id = crate::tla_trace::table_id(table.raw as usize);
+                                crate::tla_trace::emit_remove_store_meta(
+                                    _tla_rmeta_start, t_end, tbl_id, probe.i, "Tombstone",
+                                );
+                            }
 
                             // Decrement the table length.
                             self.count.get(guard).fetch_sub(1, Ordering::Relaxed);
@@ -891,6 +977,7 @@ where
         let meta_entry = unsafe { table.meta(i) };
 
         // Try to claim the empty entry.
+        let _tla_cas_start = if crate::tla_trace::is_enabled() { crate::tla_trace::timestamp_ns() } else { 0 };
         let found = match guard.compare_exchange(
             entry,
             ptr::null_mut(),
@@ -900,15 +987,43 @@ where
         ) {
             // Successfully claimed the entry.
             Ok(_) => {
+                // TLA+ trace: InsertCAS (success - entry claimed, meta still EMPTY)
+                if crate::tla_trace::is_enabled() {
+                    let t_end = crate::tla_trace::timestamp_ns();
+                    let tbl_id = crate::tla_trace::table_id(table.raw as usize);
+                    crate::tla_trace::emit_insert_cas(
+                        _tla_cas_start, t_end, tbl_id, i,
+                        crate::tla_trace::meta_str(meta_entry.load(Ordering::Relaxed)),
+                    );
+                }
+
                 // Update the metadata table.
+                let _tla_meta_start = if crate::tla_trace::is_enabled() { crate::tla_trace::timestamp_ns() } else { 0 };
                 meta_entry.store(meta, Ordering::Release);
+                // TLA+ trace: StoreMeta (entry now visible)
+                if crate::tla_trace::is_enabled() {
+                    let t_end = crate::tla_trace::timestamp_ns();
+                    let tbl_id = crate::tla_trace::table_id(table.raw as usize);
+                    crate::tla_trace::emit_insert_store_meta(_tla_meta_start, t_end, tbl_id, i, "H2");
+                }
 
                 // Return the value we inserted.
                 return InsertStatus::Inserted;
             }
 
             // Lost to a concurrent update.
-            Err(found) => found.unpack(),
+            Err(found) => {
+                // TLA+ trace: InsertCAS (failure - lost to concurrent insert)
+                if crate::tla_trace::is_enabled() {
+                    let t_end = crate::tla_trace::timestamp_ns();
+                    let tbl_id = crate::tla_trace::table_id(table.raw as usize);
+                    crate::tla_trace::emit_insert_cas(
+                        _tla_cas_start, t_end, tbl_id, i,
+                        crate::tla_trace::meta_str(meta_entry.load(Ordering::Relaxed)),
+                    );
+                }
+                found.unpack()
+            }
         };
 
         let (meta, status) = match EntryStatus::from(found) {
@@ -961,6 +1076,7 @@ where
         let entry = unsafe { table.entry(i) };
 
         // Try to perform the update.
+        let _tla_upd_start = if crate::tla_trace::is_enabled() { crate::tla_trace::timestamp_ns() } else { 0 };
         let found = match guard.compare_exchange_weak(
             entry,
             current.raw,
@@ -970,6 +1086,18 @@ where
         ) {
             // Successfully updated.
             Ok(_) => unsafe {
+                // TLA+ trace: InsertUpdate or RemoveCAS (success)
+                if crate::tla_trace::is_enabled() {
+                    let t_end = crate::tla_trace::timestamp_ns();
+                    let tbl_id = crate::tla_trace::table_id(table.raw as usize);
+                    // Distinguish insert-update from remove by checking if new_entry is TOMBSTONE
+                    if new_entry == Entry::TOMBSTONE {
+                        crate::tla_trace::emit_remove_cas(_tla_upd_start, t_end, tbl_id, i);
+                    } else {
+                        crate::tla_trace::emit_insert_update(_tla_upd_start, t_end, tbl_id, i);
+                    }
+                }
+
                 // Safety: The caller guarantees that `current` is a valid non-null entry that was
                 // inserted into the map. Additionally, it is now unreachable from this table due
                 // to the CAS above.
@@ -1977,8 +2105,17 @@ where
         );
 
         // Allocate the new table while holding the lock.
+        let _tla_alloc_start = if crate::tla_trace::is_enabled() { crate::tla_trace::timestamp_ns() } else { 0 };
         let next = Table::alloc(next_capacity);
         state.next.store(next.raw, Ordering::Release);
+        // TLA+ trace: AllocNextTable
+        if crate::tla_trace::is_enabled() {
+            let t_end = crate::tla_trace::timestamp_ns();
+            let root_id = crate::tla_trace::table_id(self.table.load(Ordering::Relaxed) as usize);
+            let current_id = crate::tla_trace::table_id(table.raw as usize);
+            let next_id = crate::tla_trace::table_id(next.raw as usize);
+            crate::tla_trace::emit_alloc_next_table(_tla_alloc_start, t_end, root_id, current_id, next_id);
+        }
         drop(_allocating);
 
         next
@@ -2064,10 +2201,19 @@ where
                         //
                         // Note that the `SeqCst` is necessary to make the store visible
                         // to threads that are unparked.
+                        let _tla_abort_start = if crate::tla_trace::is_enabled() { crate::tla_trace::timestamp_ns() } else { 0 };
                         next.state().status.store(State::ABORTED, Ordering::SeqCst);
 
                         // Allocate the next table.
                         let allocated = self.get_or_alloc_next(None, next);
+
+                        // TLA+ trace: AbortResize
+                        if crate::tla_trace::is_enabled() {
+                            let t_end = crate::tla_trace::timestamp_ns();
+                            let status_tbl = crate::tla_trace::table_id(next.raw as usize);
+                            let next_tbl = crate::tla_trace::table_id(allocated.raw as usize);
+                            crate::tla_trace::emit_abort_resize(_tla_abort_start, t_end, "Aborted", status_tbl, next_tbl);
+                        }
 
                         // Wake anyone waiting for us to finish.
                         let state = table.state();
@@ -2130,10 +2276,23 @@ where
                     continue;
                 }
 
+                // TLA+ trace: ParkThread (blocking mode)
+                let _tla_park_start = if crate::tla_trace::is_enabled() {
+                    let ts = crate::tla_trace::timestamp_ns();
+                    let tbl_id = crate::tla_trace::table_id(next.raw as usize);
+                    crate::tla_trace::emit_park_thread(ts, ts, tbl_id);
+                    ts
+                } else { 0 };
                 // Park until the table is promoted.
                 state
                     .parker
                     .park(&state.status, |status| status == State::PENDING);
+                // TLA+ trace: UnparkThread (blocking mode)
+                if crate::tla_trace::is_enabled() {
+                    let t_end = crate::tla_trace::timestamp_ns();
+                    let tbl_id = crate::tla_trace::table_id(next.raw as usize);
+                    crate::tla_trace::emit_unpark_thread(_tla_park_start, t_end, tbl_id);
+                }
             }
         }
     }
@@ -2159,22 +2318,42 @@ where
         // Note that we don't need to protect the returned entry here, because
         // no one is allowed to retire the entry once we put the `COPYING` bit
         // down until it is inserted into the new table.
+        let _tla_copy_start = if crate::tla_trace::is_enabled() { crate::tla_trace::timestamp_ns() } else { 0 };
         let entry = unsafe { table.entry(i) }
             .fetch_or(Entry::COPYING, Ordering::AcqRel)
             .unpack();
 
         // The entry is a tombstone.
         if entry.raw == Entry::TOMBSTONE {
+            // TLA+ trace: MarkCopyingEmpty (tombstone)
+            if crate::tla_trace::is_enabled() {
+                let t_end = crate::tla_trace::timestamp_ns();
+                let tbl_id = crate::tla_trace::table_id(table.raw as usize);
+                crate::tla_trace::emit_mark_copying_empty(_tla_copy_start, t_end, tbl_id, i, "Tombstone");
+            }
             return true;
         }
 
         // There is nothing to copy, we're done.
         if entry.ptr.is_null() {
+            // TLA+ trace: MarkCopyingEmpty (null entry)
+            if crate::tla_trace::is_enabled() {
+                let t_end = crate::tla_trace::timestamp_ns();
+                let tbl_id = crate::tla_trace::table_id(table.raw as usize);
+                crate::tla_trace::emit_mark_copying_empty(_tla_copy_start, t_end, tbl_id, i, "Tombstone");
+            }
             // Mark as a tombstone so readers avoid having to load the entry.
             //
             // Safety: The caller guarantees that the index is in-bounds.
             unsafe { table.meta(i) }.store(meta::TOMBSTONE, Ordering::Release);
             return true;
+        }
+
+        // TLA+ trace: MarkCopying (non-null, non-tombstone entry)
+        if crate::tla_trace::is_enabled() {
+            let t_end = crate::tla_trace::timestamp_ns();
+            let tbl_id = crate::tla_trace::table_id(table.raw as usize);
+            crate::tla_trace::emit_mark_copying(_tla_copy_start, t_end, tbl_id, i, "Copying");
         }
 
         // Copy the value to the new table.
@@ -2284,10 +2463,23 @@ where
                     continue;
                 }
 
+                // TLA+ trace: ParkThread (incremental mode)
+                let _tla_park_start_i = if crate::tla_trace::is_enabled() {
+                    let ts = crate::tla_trace::timestamp_ns();
+                    let tbl_id = crate::tla_trace::table_id(next.raw as usize);
+                    crate::tla_trace::emit_park_thread(ts, ts, tbl_id);
+                    ts
+                } else { 0 };
                 // Park until the table is promoted.
                 state
                     .parker
                     .park(&state.status, |status| status == State::PENDING);
+                // TLA+ trace: UnparkThread (incremental mode)
+                if crate::tla_trace::is_enabled() {
+                    let t_end = crate::tla_trace::timestamp_ns();
+                    let tbl_id = crate::tla_trace::table_id(next.raw as usize);
+                    crate::tla_trace::emit_unpark_thread(_tla_park_start_i, t_end, tbl_id);
+                }
             }
         }
     }
@@ -2308,20 +2500,40 @@ where
         let entry = unsafe { table.entry(i) };
 
         // Mark the entry as copying.
+        let _tla_icopy_start = if crate::tla_trace::is_enabled() { crate::tla_trace::timestamp_ns() } else { 0 };
         let found = entry.fetch_or(Entry::COPYING, Ordering::AcqRel).unpack();
 
         // The entry is a tombstone.
         if found.raw == Entry::TOMBSTONE {
+            // TLA+ trace: MarkCopyingEmpty (tombstone, incremental)
+            if crate::tla_trace::is_enabled() {
+                let t_end = crate::tla_trace::timestamp_ns();
+                let tbl_id = crate::tla_trace::table_id(table.raw as usize);
+                crate::tla_trace::emit_mark_copying_empty(_tla_icopy_start, t_end, tbl_id, i, "Tombstone");
+            }
             return;
         }
 
         // There is nothing to copy, we're done.
         if found.ptr.is_null() {
+            // TLA+ trace: MarkCopyingEmpty (null, incremental)
+            if crate::tla_trace::is_enabled() {
+                let t_end = crate::tla_trace::timestamp_ns();
+                let tbl_id = crate::tla_trace::table_id(table.raw as usize);
+                crate::tla_trace::emit_mark_copying_empty(_tla_icopy_start, t_end, tbl_id, i, "Tombstone");
+            }
             // Mark as a tombstone so readers avoid having to load the entry.
             //
             // Safety: The caller guarantees that the index is in-bounds.
             unsafe { table.meta(i) }.store(meta::TOMBSTONE, Ordering::Release);
             return;
+        }
+
+        // TLA+ trace: MarkCopying (incremental, non-null entry)
+        if crate::tla_trace::is_enabled() {
+            let t_end = crate::tla_trace::timestamp_ns();
+            let tbl_id = crate::tla_trace::table_id(table.raw as usize);
+            crate::tla_trace::emit_mark_copying(_tla_icopy_start, t_end, tbl_id, i, "Copying");
         }
 
         // Mark the entry as borrowed so writers in the new table know it was copied.
@@ -2348,7 +2560,14 @@ where
         //
         // Note that the `SeqCst` is necessary to make the store visible to threads
         // that are unparked.
+        let _tla_copied_start = if crate::tla_trace::is_enabled() { crate::tla_trace::timestamp_ns() } else { 0 };
         entry.store(copied, Ordering::SeqCst);
+        // TLA+ trace: MarkCopied
+        if crate::tla_trace::is_enabled() {
+            let t_end = crate::tla_trace::timestamp_ns();
+            let tbl_id = crate::tla_trace::table_id(table.raw as usize);
+            crate::tla_trace::emit_mark_copied(_tla_copied_start, t_end, tbl_id, i, "Copied", 0);
+        }
 
         // Notify any writers that the copy has completed.
         table.state().parker.unpark(entry);
@@ -2393,6 +2612,7 @@ where
                     let entry = unsafe { table.entry(probe.i) };
 
                     // Try to claim the entry.
+                    let _tla_ce_start = if crate::tla_trace::is_enabled() { crate::tla_trace::timestamp_ns() } else { 0 };
                     match guard.compare_exchange(
                         entry,
                         ptr::null_mut(),
@@ -2404,6 +2624,12 @@ where
                         Ok(_) => {
                             // Update the metadata table.
                             meta_entry.store(h2, Ordering::Release);
+                            // TLA+ trace: CopyEntry (successful copy to destination table)
+                            if crate::tla_trace::is_enabled() {
+                                let t_end = crate::tla_trace::timestamp_ns();
+                                let tbl_id = crate::tla_trace::table_id(table.raw as usize);
+                                crate::tla_trace::emit_copy_entry(_tla_ce_start, t_end, tbl_id, probe.i, "H2");
+                            }
                             return Some((table, probe.i));
                         }
                         Err(found) => {
@@ -2472,6 +2698,7 @@ where
             // it may not contain all the entries in the table.
             if table.raw == root {
                 // Try to update the root.
+                let _tla_promote_start = if crate::tla_trace::is_enabled() { crate::tla_trace::timestamp_ns() } else { 0 };
                 if self
                     .table
                     .compare_exchange(table.raw, next.raw, Ordering::Release, Ordering::Acquire)
@@ -2482,6 +2709,17 @@ where
                     // Note that the `SeqCst` is necessary to make the store visible to threads
                     // that are unparked.
                     state.status.store(State::PROMOTED, Ordering::SeqCst);
+
+                    // TLA+ trace: TryPromote (success)
+                    if crate::tla_trace::is_enabled() {
+                        let t_end = crate::tla_trace::timestamp_ns();
+                        let root_id = crate::tla_trace::table_id(next.raw as usize);
+                        let status_tbl = crate::tla_trace::table_id(next.raw as usize);
+                        crate::tla_trace::emit_try_promote(
+                            _tla_promote_start, t_end, root_id, "Promoted", status_tbl,
+                            state.copied.load(Ordering::Relaxed),
+                        );
+                    }
 
                     // Retire the old table.
                     //

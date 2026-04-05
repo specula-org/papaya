@@ -231,6 +231,10 @@ mod map;
 mod raw;
 mod set;
 
+/// TLA+ trace emission module for trace validation.
+#[doc(hidden)]
+pub mod tla_trace;
+
 #[cfg(feature = "serde")]
 mod serde_impls;
 
